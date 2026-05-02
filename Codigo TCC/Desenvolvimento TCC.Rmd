@@ -1,0 +1,2235 @@
+---
+title: "Descritiva - Pré TCC"
+author: "Tiago Mazurek"
+date: '2025-05-23'
+output: html_document
+---
+
+
+
+
+```{r, message = F}
+
+library(openxlsx)
+
+df <- "C:/Users/PICHAU/Desktop/Churn_Modelling.xlsx"
+df <- read.xlsx(df, na.strings = "na")  
+
+head(df)
+
+cat("\nQuantidade de linhas (registros):", nrow(df), "\n")
+cat("Quantidade de colunas (variáveis):", ncol(df), "\n")
+
+```
+
+
+
+```{r, message = F}
+
+df <- df[, !names(df) %in% c("RowNumber", "CustomerId", "Surname")]
+duplicados <- duplicated(df)
+table(duplicados)
+
+
+# Verificando a quantidade de valores únicos de coluna(s) específica(s)
+
+exibe_valores_unicos <- function(coluna) {
+  contagem <- table(coluna)
+  print(as.data.frame(t(contagem)))
+}
+
+# verificando os tipos de variaveis
+
+data.frame(Tipo = sapply(df, class))
+
+# verificando valores nulos
+
+data.frame(Quantidade = colSums(is.na(df)))
+
+```
+
+
+```{r, message = F}
+
+library(ggplot2)
+library(gridExtra)
+
+
+ggplot(df, aes(x = factor(Exited))) +
+  geom_bar(fill = "steelblue") +
+  labs(
+    x = "Churn (0 = Não, 1 = Sim)",
+    y = "Frequência",
+    title = "Distribuição da variável resposta (Churn)"
+  ) +
+  theme_minimal()
+
+# Função aprimorada para criar boxplot horizontal
+graf_boxplot <- function(df, col, titulo) {
+  ggplot(df, aes_string(x = col)) +
+    geom_boxplot(fill = "steelblue", color = "gray25", notch = TRUE, outlier.color = "darkred", outlier.size = 1.5) +
+    theme_minimal(base_size = 12) +
+    theme(
+      axis.text.y = element_blank(),
+      axis.ticks.y = element_blank(),
+      plot.title = element_text(hjust = 0.5, size = 12, face = "bold"),
+      panel.grid.major.y = element_blank(),
+      panel.grid.minor = element_blank()
+    ) +
+    labs(x = NULL, y = NULL, title = titulo)
+}
+
+# Criar os gráficos
+p1 <- graf_boxplot(df, "CreditScore", "Score de Crédito")
+p2 <- graf_boxplot(df, "Age", "Idade")
+p3 <- graf_boxplot(df, "Tenure", "Anos como Cliente")
+p4 <- graf_boxplot(df, "Balance", "Saldo Bancário")
+p5 <- graf_boxplot(df, "NumOfProducts", "Número de Produtos")
+p6 <- graf_boxplot(df, "EstimatedSalary", "Salário Estimado")
+
+# Dispor os gráficos verticalmente
+grid.arrange(p1, p2, p3, p4, p5, p6, ncol = 1)
+
+```
+
+
+```{r, message = F}
+
+#Histograma da idade
+
+ggplot(df, aes(x = Age)) +
+  geom_histogram(
+    bins = 30,
+    fill = "steelblue",
+    color = "white"
+  ) +
+  labs(
+    x = "Idade",
+    y = "Frequência",
+    title = "Distribuição da idade dos clientes"
+  ) +
+  theme_minimal()
+
+
+# Boxplot do saldo(balance)
+
+ggplot(df, aes(y = Balance)) +
+  geom_boxplot(fill = "steelblue") +
+  labs(
+    y = "Saldo em conta",
+    title = "Distribuição do saldo dos clientes"
+  ) +
+  theme_minimal()
+
+
+# Número de produtos (numofproducts)
+
+ggplot(df, aes(x = factor(NumOfProducts))) +
+  geom_bar(fill = "steelblue") +
+  labs(
+    x = "Número de produtos",
+    y = "Frequência",
+    title = "Distribuição do número de produtos por cliente"
+  ) +
+  theme_minimal()
+
+
+# distribuição dos paises que estão na base
+
+ggplot(df, aes(x = Geography)) +
+  geom_bar(fill = "steelblue") +
+  labs(
+    x = "País",
+    y = "Frequência",
+    title = "Distribuição dos clientes por país"
+  ) +
+  theme_minimal()
+
+
+#Idade x churn 
+
+
+ggplot(df, aes(x = factor(Exited), y = Age)) +
+  geom_boxplot(fill = "steelblue") +
+  labs(
+    x = "Churn (0 = Não, 1 = Sim)",
+    y = "Idade",
+    title = "Distribuição da idade segundo churn"
+  ) +
+  theme_minimal()
+
+
+
+
+# Geração dos limites inferior e superior das variáveis que apresentaram outliers
+
+cols <- c("CreditScore", "Age", "NumOfProducts")
+
+for (col in cols) {
+  Q1 <- quantile(df[[col]], 0.25, na.rm = TRUE)
+  Q3 <- quantile(df[[col]], 0.75, na.rm = TRUE)
+  IQR <- Q3 - Q1
+  limite_inferior <- Q1 - 1.5 * IQR
+  limite_superior <- Q3 + 1.5 * IQR
+  
+  cat("\n", toupper(col), "\n")
+  cat("Limite inferior:", limite_inferior, "\n")
+  cat("Limite superior:", limite_superior, "\n")
+}
+    
+    # Função para exibição dos valores únicos dos outliers
+
+valores_outliers <- function(col, lim, sinal) {
+  valores <- df[[col]]
+  if (sinal == ">") {
+    outliers <- unique(valores[valores > lim])
+  } else {
+    outliers <- unique(valores[valores < lim])
+  }
+  cat("\n", toupper(col), ":", outliers, "\n")
+}
+
+
+
+```
+
+
+```{r, message = F}
+library(ggplot2)
+library(dplyr)
+library(gridExtra)
+library(grid)
+library(ggrepel)
+
+# 1. Preparar os dados
+df_exited <- df %>%
+  count(Exited) %>%
+  mutate(
+    Pct = 100 * n / sum(n),
+    Label = ifelse(Exited == 0, "Conta ativa", "Conta encerrada"),
+    Pct_Label = paste0(round(Pct, 1), "%")
+  )
+
+# 2. Gráfico de pizza melhorado
+pie_chart_moderno <- ggplot(df_exited, aes(x = "", y = Pct, fill = Label)) +
+  geom_bar(width = 1, stat = "identity", color = "white") +
+  coord_polar(theta = "y") +
+  theme_minimal(base_size = 12) +
+  scale_fill_manual(values = c("Conta ativa" = "#00BFC4", "Conta encerrada" = "#F8766D")) +
+  geom_text_repel(aes(label = Pct_Label, y = cumsum(Pct) - Pct / 2),
+                  color = "black", size = 4.5, nudge_x = 1, show.legend = FALSE,
+                  segment.color = "gray50", segment.size = 0.4, box.padding = 0.2) +
+  labs(title = "Distribuição de clientes", fill = "Situação da Conta") +
+  theme(
+    axis.title = element_blank(),
+    axis.text = element_blank(),
+    axis.ticks = element_blank(),
+    panel.grid = element_blank(),
+    plot.title = element_text(hjust = 0.5, size = 14, face = "bold")
+  )
+
+# 3. Tabela com valores
+tabela <- tableGrob(
+  df_exited %>% select(Qtde = n, Percentual = Pct),
+  rows = df_exited$Label
+)
+
+# 4. Combinar gráfico e tabela
+grid.arrange(pie_chart_moderno, tabela, ncol = 2, widths = c(2, 1))
+
+```
+
+
+```{r, message = F}
+
+library(ggplot2)
+library(dplyr)
+library(gridExtra)
+
+# Atualizar rótulo de saída
+df <- df %>%
+  mutate(Exited_label = factor(Exited, levels = c(0, 1), labels = c("NÃO", "SIM")))
+
+# Cores suaves e consistentes
+cores_personalizadas <- c("NÃO" = "#4E79A7", "SIM" = "#F28E2B")
+
+# Gráfico de barras com rótulos legíveis (variáveis categóricas)
+graf_countplot_legivel <- function(df, x, titulo) {
+  df %>%
+    group_by(!!sym(x), Exited_label) %>%
+    summarise(Total = n(), .groups = "drop") %>%
+    ggplot(aes_string(x = x, y = "Total", fill = "Exited_label")) +
+    geom_bar(stat = "identity", position = position_dodge(width = 0.8), width = 0.6) +
+    geom_text(aes(label = Total), 
+              position = position_dodge(width = 0.8), 
+              vjust = -0.3, size = 4, color = "black") +
+    scale_fill_manual(values = cores_personalizadas) +
+    labs(title = titulo, x = NULL, y = "Contagem", fill = "Conta encerrada") +
+    theme_minimal(base_size = 14) +
+    theme(
+      plot.title = element_text(hjust = 0.5, face = "bold"),
+      axis.text.x = element_text(size = 12),
+      legend.position = "top"
+    )
+}
+
+# Gráfico de histograma (variáveis numéricas)
+graf_histplot_padrao <- function(df, x, titulo) {
+  ggplot(df, aes_string(x = x, fill = "Exited_label")) +
+    geom_histogram(position = "dodge", bins = 30, alpha = 0.7, color = "white") +
+    scale_fill_manual(values = cores_personalizadas) +
+    labs(title = titulo, x = NULL, y = "Frequência", fill = "Conta encerrada") +
+    theme_minimal(base_size = 14) +
+    theme(
+      plot.title = element_text(hjust = 0.5, face = "bold"),
+      axis.text.x = element_text(size = 12),
+      legend.position = "top"
+    )
+}
+
+# 1. Gráficos categóricos (um por um, para melhor visualização)
+graf_countplot_legivel(df, "Geography", "Localização")
+graf_countplot_legivel(df, "Gender", "Gênero")
+graf_countplot_legivel(df, "NumOfProducts", "Número de produtos")
+graf_countplot_legivel(df, "IsActiveMember", "Cliente ativo")
+graf_countplot_legivel(df, "Tenure", "Anos como cliente")
+graf_countplot_legivel(df, "HasCrCard", "Possui cartão de Crédito")
+
+# 2. Gráficos numéricos (em grade 2x2)
+graf_histplot_padrao(df, "Age", "Idade")
+graf_histplot_padrao(df, "Balance", "Saldo bancário")
+graf_histplot_padrao(df, "CreditScore", "Score de Crédito")
+graf_histplot_padrao(df, "EstimatedSalary", "Salário estimado")
+
+```
+
+
+```{r, message = F}
+
+library(corrplot)
+
+# Selecionar variáveis numéricas
+cols <- c("CreditScore", "Age", "Tenure", "Balance", 
+          "NumOfProducts", "HasCrCard", 
+          "IsActiveMember", "EstimatedSalary", "Exited")
+
+# Calcular matriz de correlação
+corr <- cor(df[cols], method = "pearson")
+
+# Plotar heatmap
+corrplot(corr, method = "color", col = colorRampPalette(c("blue", "white", "red"))(200),
+         type = "upper", tl.col = "black", tl.srt = 45, addCoef.col = "black",
+         number.cex = 0.7, tl.cex = 0.8)
+
+# Lista de variáveis categóricas
+variaveis_cat <- c("Gender", "Geography", "HasCrCard", "IsActiveMember",
+                   "NumOfProducts", "CreditScore", "Age", "Balance")
+
+# Função para aplicar teste qui-quadrado
+for (var in variaveis_cat) {
+  tab <- table(df[[var]], df$Exited)
+  teste <- chisq.test(tab)
+  cat("\n---", toupper(var), "---\n")
+  print(teste)
+}
+
+```
+
+
+```{r, message = F}
+
+library(corrplot)
+
+# Selecionar variáveis numéricas
+cols <- c("CreditScore", "Age", "Tenure", "Balance", 
+          "NumOfProducts", "HasCrCard", 
+          "IsActiveMember", "EstimatedSalary", "Exited")
+
+# Calcular matriz de correlação
+corr <- cor(df[cols], method = "pearson")
+
+# Renomear os rótulos para o gráfico
+new_labels <- c("CreditScore" = "Score",
+                "Age" = "Age",
+                "Tenure" = "Tenure",
+                "Balance" = "Balance",
+                "NumOfProducts" = "N° Products",
+                "HasCrCard" = "Card",
+                "IsActiveMember" = "ACMember",
+                "EstimatedSalary" = "Salary",
+                "Exited" = "Exited")
+
+# Aplicar novos nomes
+colnames(corr) <- new_labels[colnames(corr)]
+rownames(corr) <- new_labels[rownames(corr)]
+
+# Plotar heatmap com os nomes alterados
+corrplot(corr, method = "color", 
+         col = colorRampPalette(c("blue", "white", "red"))(200),
+         type = "upper", tl.col = "black", tl.srt = 45, 
+         addCoef.col = "black", number.cex = 0.7, tl.cex = 0.8)
+
+
+```
+
+
+#### FUNÇÃO GERAL PARA FAZER TODOS OS CALCULOS
+
+```{r, message = F}
+
+
+rodar_modelos_churn <- function(df){
+
+set.seed(123)
+
+library(dplyr)
+library(pROC)
+library(rpart)
+library(rpart.plot)
+library(e1071)
+library(xgboost)
+library(class)
+
+############################################################
+# PREPARAÇÃO DOS DADOS
+############################################################
+
+df_modelo1 <- df %>%
+  select(-Exited_label) %>%
+  mutate(
+    Geography = as.factor(Geography),
+    Gender = as.factor(Gender),
+    HasCrCard = as.factor(HasCrCard),
+    IsActiveMember = as.factor(IsActiveMember)
+  )
+
+############################################################
+# DIVISÃO TREINO / TESTE
+############################################################
+
+n <- nrow(df_modelo1)
+
+amostra_global <- sample(seq_len(n), size = 0.7 * n)
+
+treino_original <- df_modelo1[amostra_global, ]
+teste_original  <- df_modelo1[-amostra_global, ]
+
+############################################################
+# BALANCEAMENTO
+############################################################
+
+classe_0 <- treino_original %>% filter(Exited == 0)
+classe_1 <- treino_original %>% filter(Exited == 1)
+
+n_min <- nrow(classe_1)
+
+classe_0_amostra <- classe_0 %>% sample_n(n_min)
+
+treino_balanceado <- bind_rows(classe_0_amostra, classe_1) %>%
+  sample_frac(1)
+
+treino <- treino_balanceado
+teste  <- teste_original
+
+
+############################################################
+# FUNÇÃO DE MÉTRICAS
+############################################################
+
+calcular_metricas <- function(real, prob){
+
+roc_obj <- roc(real, prob)
+
+plot(
+  roc_obj,
+  col = "blue"
+)
+
+abline(a = 0, b = 1, lty = 2, col = "gray")
+
+melhor_threshold <- coords(
+  roc_obj,
+  x = "best",
+  input = "threshold",
+  best.method = "youden",
+  ret = "threshold"
+)
+
+melhor_threshold <- as.numeric(melhor_threshold)
+
+prev <- ifelse(prob > melhor_threshold, 1, 0)
+
+matriz_confusao <- table(
+  Predito = factor(prev, levels = c(0,1)),
+  Real    = factor(real, levels = c(0,1))
+)
+
+print(matriz_confusao)
+
+VP <- matriz_confusao["1","1"]
+VN <- matriz_confusao["0","0"]
+FP <- matriz_confusao["1","0"]
+FN <- matriz_confusao["0","1"]
+
+VP <- ifelse(is.na(VP),0,VP)
+VN <- ifelse(is.na(VN),0,VN)
+FP <- ifelse(is.na(FP),0,FP)
+FN <- ifelse(is.na(FN),0,FN)
+
+precisao       <- VP/(VP+FP)
+revocacao      <- VP/(VP+FN)
+especificidade <- VN/(VN+FP)
+f1_score       <- 2*(precisao*revocacao)/(precisao+revocacao)
+acuracia       <- (VP+VN)/(VP+VN+FP+FN)
+
+cat("\nAcurácia:",round(acuracia,4),"\n")
+cat("Precisão:",round(precisao,4),"\n")
+cat("Revocação:",round(revocacao,4),"\n")
+cat("Especificidade:",round(especificidade,4),"\n")
+cat("F1-score:",round(f1_score,4),"\n")
+
+auc_val <- auc(roc_obj)
+
+cat("AUC:",round(auc_val,4),"\n")
+
+return(list(
+  matriz = matriz_confusao,
+  acuracia = acuracia,
+  precisao = precisao,
+  recall = revocacao,
+  especificidade = especificidade,
+  f1 = f1_score,
+  auc = auc_val
+))
+
+}
+
+############################################################
+# REGRESSÃO LOGÍSTICA
+############################################################
+
+cat("\n===============================\n")
+cat("REGRESSÃO LOGÍSTICA\n")
+cat("===============================\n")
+
+modelo_log <- glm(Exited ~ ., data = treino, family = "binomial")
+
+prob_log <- predict(modelo_log, newdata = teste, type = "response")
+
+res_log <- calcular_metricas(teste$Exited, prob_log)
+
+
+############################################################
+# ÁRVORE
+############################################################
+
+cat("\n===============================\n")
+cat("ÁRVORE DE DECISÃO\n")
+cat("===============================\n")
+
+modelo_arvore <- rpart(
+  Exited ~ .,
+  data = treino,
+  method = "class",
+  control = rpart.control(cp = 0.01, minsplit = 20)
+)
+
+rpart.plot(modelo_arvore)
+
+prob_arvore <- predict(modelo_arvore, newdata = teste, type="prob")[,2]
+
+res_arvore <- calcular_metricas(teste$Exited, prob_arvore)
+
+
+############################################################
+# NAIVE BAYES
+############################################################
+
+cat("\n===============================\n")
+cat("NAIVE BAYES\n")
+cat("===============================\n")
+
+modelo_nb <- naiveBayes(Exited~.,data=treino)
+
+prob_nb <- predict(modelo_nb,newdata=teste,type="raw")[,2]
+
+res_nb <- calcular_metricas(teste$Exited, prob_nb)
+
+
+############################################################
+# XGBOOST
+############################################################
+
+cat("\n===============================\n")
+cat("XGBOOST\n")
+cat("===============================\n")
+
+X_treino <- model.matrix(Exited ~ . -1, data=treino)
+y_treino <- treino$Exited
+
+X_teste <- model.matrix(Exited ~ . -1, data=teste)
+y_teste <- teste$Exited
+
+dtreino <- xgb.DMatrix(data=X_treino,label=y_treino)
+dteste <- xgb.DMatrix(data=X_teste,label=y_teste)
+
+modelo_xgb <- xgb.train(
+data=dtreino,
+nrounds=100,
+objective="binary:logistic",
+eval_metric="auc",
+params=list(
+max_depth=4,
+eta=0.1,
+subsample=0.8,
+colsample_bytree=0.8
+),
+verbose=0
+)
+
+prob_xgb <- predict(modelo_xgb,dteste)
+
+res_xgb <- calcular_metricas(y_teste, prob_xgb)
+
+############################################################
+# KNN
+############################################################
+
+cat("\n===============================\n")
+cat("KNN\n")
+cat("===============================\n")
+
+media  <- apply(X_treino,2,mean)
+desvio <- apply(X_treino,2,sd)
+
+X_treino_scaled <- scale(X_treino,center=media,scale=desvio)
+X_teste_scaled  <- scale(X_teste,center=media,scale=desvio)
+
+prev_knn_raw <- knn(
+train=X_treino_scaled,
+test=X_teste_scaled,
+cl=y_treino,
+k=5,
+prob=TRUE
+)
+
+prob_knn <- ifelse(
+prev_knn_raw==1,
+attr(prev_knn_raw,"prob"),
+1-attr(prev_knn_raw,"prob")
+)
+
+res_knn <- calcular_metricas(y_teste, prob_knn)
+
+############################################################
+# RESULTADO FINAL
+############################################################
+
+return(list(
+logistica = res_log,
+arvore = res_arvore,
+naive_bayes = res_nb,
+xgboost = res_xgb,
+knn = res_knn
+))
+
+}
+
+```
+
+
+
+```{r, message = F}
+
+
+resultado <- rodar_modelos_churn(df)
+
+
+```
+
+
+
+
+
+
+###  GERANDO TODOS OS MODELOS UTILIZANDO A BASE BALANCEADA PARA TREINO E TESTE
+
+### usando função
+
+
+```{r, message = F}
+
+
+rodar_modelos_churn_balanceado <- function(df){
+
+set.seed(123)
+
+library(dplyr)
+library(pROC)
+library(rpart)
+library(rpart.plot)
+library(e1071)
+library(xgboost)
+library(class)
+
+############################################################
+# 1 PREPARAÇÃO DOS DADOS
+############################################################
+
+df_modelo <- df %>%
+  select(-Exited_label) %>%
+  mutate(
+    Geography      = as.factor(Geography),
+    Gender         = as.factor(Gender),
+    HasCrCard      = as.factor(HasCrCard),
+    IsActiveMember = as.factor(IsActiveMember),
+    Exited         = as.factor(Exited)
+  )
+
+############################################################
+# 2 BALANCEAMENTO (ANTES DA DIVISÃO)
+############################################################
+
+classe_0 <- df_modelo %>% filter(Exited == 0)
+classe_1 <- df_modelo %>% filter(Exited == 1)
+
+n_min <- min(nrow(classe_0), nrow(classe_1))
+
+classe_0_amostra <- classe_0 %>% sample_n(n_min)
+classe_1_amostra <- classe_1 %>% sample_n(n_min)
+
+base_balanceada <- bind_rows(classe_0_amostra, classe_1_amostra) %>%
+  sample_frac(1)
+
+############################################################
+# 3 DIVISÃO TREINO / TESTE
+############################################################
+
+n <- nrow(base_balanceada)
+
+indices_treino <- sample(seq_len(n), size = 0.7 * n)
+
+treino <- base_balanceada[indices_treino, ]
+teste  <- base_balanceada[-indices_treino, ]
+
+############################################################
+# FUNÇÃO DE MÉTRICAS
+############################################################
+
+calcular_metricas <- function(real, prob){
+
+roc_obj <- roc(real, prob)
+
+plot(roc_obj, col="blue")
+
+abline(a=0,b=1,lty=2,col="gray")
+
+melhor_threshold <- coords(
+roc_obj,
+x="best",
+input="threshold",
+best.method="youden",
+ret="threshold"
+)
+
+melhor_threshold <- as.numeric(melhor_threshold)
+
+prev <- ifelse(prob > melhor_threshold,1,0)
+
+matriz_confusao <- table(
+Predito = factor(prev,levels=c(0,1)),
+Real = factor(real,levels=c(0,1))
+)
+
+print(matriz_confusao)
+
+VP <- matriz_confusao["1","1"]
+VN <- matriz_confusao["0","0"]
+FP <- matriz_confusao["1","0"]
+FN <- matriz_confusao["0","1"]
+
+VP <- ifelse(is.na(VP),0,VP)
+VN <- ifelse(is.na(VN),0,VN)
+FP <- ifelse(is.na(FP),0,FP)
+FN <- ifelse(is.na(FN),0,FN)
+
+precisao <- VP/(VP+FP)
+revocacao <- VP/(VP+FN)
+especificidade <- VN/(VN+FP)
+f1 <- 2*(precisao*revocacao)/(precisao+revocacao)
+acuracia <- (VP+VN)/(VP+VN+FP+FN)
+
+auc_val <- auc(roc_obj)
+
+cat("\nAcurácia:",round(acuracia,4),"\n")
+cat("Precisão:",round(precisao,4),"\n")
+cat("Revocação:",round(revocacao,4),"\n")
+cat("Especificidade:",round(especificidade,4),"\n")
+cat("F1-score:",round(f1,4),"\n")
+cat("AUC:",round(auc_val,4),"\n")
+
+return(list(
+matriz = matriz_confusao,
+acuracia = acuracia,
+precisao = precisao,
+recall = revocacao,
+especificidade = especificidade,
+f1 = f1,
+auc = auc_val
+))
+
+}
+
+############################################################
+# REGRESSÃO LOGÍSTICA
+############################################################
+
+cat("\nREGRESSÃO LOGÍSTICA\n")
+
+modelo_log <- glm(
+Exited ~ .,
+data=treino,
+family="binomial"
+)
+
+prob_log <- predict(modelo_log,newdata=teste,type="response")
+
+res_log <- calcular_metricas(
+as.numeric(as.character(teste$Exited)),
+prob_log
+)
+
+############################################################
+# ÁRVORE
+############################################################
+
+cat("\nÁRVORE DE DECISÃO\n")
+
+modelo_arvore <- rpart(
+Exited ~ .,
+data=treino,
+method="class",
+control=rpart.control(cp=0.01,minsplit=20)
+)
+
+rpart.plot(modelo_arvore)
+
+prob_arvore <- predict(modelo_arvore,newdata=teste,type="prob")[,2]
+
+res_arvore <- calcular_metricas(
+as.numeric(as.character(teste$Exited)),
+prob_arvore
+)
+
+############################################################
+# NAIVE BAYES
+############################################################
+
+cat("\nNAIVE BAYES\n")
+
+modelo_nb <- naiveBayes(Exited~.,data=treino)
+
+prob_nb <- predict(modelo_nb,newdata=teste,type="raw")[,2]
+
+res_nb <- calcular_metricas(
+as.numeric(as.character(teste$Exited)),
+prob_nb
+)
+
+############################################################
+# XGBOOST
+############################################################
+
+cat("\nXGBOOST\n")
+
+X_treino <- model.matrix(Exited ~ . -1,data=treino)
+y_treino <- as.numeric(as.character(treino$Exited))
+
+X_teste <- model.matrix(Exited ~ . -1,data=teste)
+y_teste <- as.numeric(as.character(teste$Exited))
+
+dtreino <- xgb.DMatrix(data=X_treino,label=y_treino)
+dteste <- xgb.DMatrix(data=X_teste,label=y_teste)
+
+modelo_xgb <- xgb.train(
+data=dtreino,
+nrounds=100,
+objective="binary:logistic",
+eval_metric="auc",
+params=list(
+max_depth=4,
+eta=0.1,
+subsample=0.8,
+colsample_bytree=0.8
+),
+verbose=0
+)
+
+prob_xgb <- predict(modelo_xgb,dteste)
+
+res_xgb <- calcular_metricas(y_teste,prob_xgb)
+
+importance <- xgb.importance(model=modelo_xgb)
+
+xgb.plot.importance(importance_matrix=importance)
+
+############################################################
+# KNN
+############################################################
+
+cat("\nKNN\n")
+
+X_treino <- model.matrix(Exited ~ . -1,data=treino)
+y_treino <- as.factor(treino$Exited)
+
+X_teste <- model.matrix(Exited ~ . -1,data=teste)
+y_teste <- as.factor(teste$Exited)
+
+media <- apply(X_treino,2,mean)
+desvio <- apply(X_treino,2,sd)
+
+desvio[desvio==0] <- 1
+
+X_treino_scaled <- scale(X_treino,center=media,scale=desvio)
+X_teste_scaled <- scale(X_teste,center=media,scale=desvio)
+
+prev_knn <- knn(
+train=X_treino_scaled,
+test=X_teste_scaled,
+cl=y_treino,
+k=5,
+prob=TRUE
+)
+
+prob_knn <- ifelse(
+prev_knn==1,
+attr(prev_knn,"prob"),
+1-attr(prev_knn,"prob")
+)
+
+res_knn <- calcular_metricas(
+as.numeric(as.character(y_teste)),
+prob_knn
+)
+
+############################################################
+# RESULTADO FINAL
+############################################################
+
+return(list(
+logistica = res_log,
+arvore = res_arvore,
+naive_bayes = res_nb,
+xgboost = res_xgb,
+knn = res_knn
+))
+
+}
+
+
+```
+
+
+```{r, message = F}
+
+
+resultado <- rodar_modelos_churn_balanceado(df)
+
+
+```
+
+
+
+
+
+
+# Para a base sem balancemaneto
+
+
+```{r, message = F}
+
+
+rodar_modelos_churn_sem_balanceamento <- function(df){
+
+set.seed(123)
+
+library(dplyr)
+library(pROC)
+library(rpart)
+library(rpart.plot)
+library(e1071)
+library(xgboost)
+library(class)
+
+############################################################
+# PREPARAÇÃO DOS DADOS
+############################################################
+
+df$CreditScore <- as.numeric(as.character(df$CreditScore))
+
+df_modelo <- df %>%
+  select(-Exited_label) %>%
+  mutate(
+    Geography = as.factor(Geography),
+    Gender = as.factor(Gender),
+    HasCrCard = as.factor(HasCrCard),
+    IsActiveMember = as.factor(IsActiveMember)
+  )
+
+############################################################
+# DIVISÃO TREINO / TESTE (SEM BALANCEAMENTO)
+############################################################
+
+n <- nrow(df_modelo)
+
+amostra <- sample(seq_len(n), size = 0.7 * n)
+
+treino <- df_modelo[amostra, ]
+teste  <- df_modelo[-amostra, ]
+
+############################################################
+# FUNÇÃO DE MÉTRICAS
+############################################################
+
+calcular_metricas <- function(real, prob){
+
+roc_obj <- roc(real, prob)
+
+plot(roc_obj, col="blue")
+
+abline(a=0,b=1,lty=2,col="gray")
+
+melhor_threshold <- coords(
+roc_obj,
+x="best",
+input="threshold",
+best.method="youden",
+ret="threshold"
+)
+
+melhor_threshold <- as.numeric(melhor_threshold)
+
+prev <- ifelse(prob > melhor_threshold,1,0)
+
+matriz_confusao <- table(
+Predito = factor(prev,levels=c(0,1)),
+Real = factor(real,levels=c(0,1))
+)
+
+print(matriz_confusao)
+
+VP <- matriz_confusao["1","1"]
+VN <- matriz_confusao["0","0"]
+FP <- matriz_confusao["1","0"]
+FN <- matriz_confusao["0","1"]
+
+VP <- ifelse(is.na(VP),0,VP)
+VN <- ifelse(is.na(VN),0,VN)
+FP <- ifelse(is.na(FP),0,FP)
+FN <- ifelse(is.na(FN),0,FN)
+
+precisao <- VP/(VP+FP)
+revocacao <- VP/(VP+FN)
+especificidade <- VN/(VN+FP)
+f1 <- 2*(precisao*revocacao)/(precisao+revocacao)
+acuracia <- (VP+VN)/(VP+VN+FP+FN)
+
+auc_val <- auc(roc_obj)
+
+cat("\nAcurácia:",round(acuracia,4),"\n")
+cat("Precisão:",round(precisao,4),"\n")
+cat("Revocação:",round(revocacao,4),"\n")
+cat("Especificidade:",round(especificidade,4),"\n")
+cat("F1-score:",round(f1,4),"\n")
+cat("AUC:",round(auc_val,4),"\n")
+
+return(list(
+matriz = matriz_confusao,
+acuracia = acuracia,
+precisao = precisao,
+recall = revocacao,
+especificidade = especificidade,
+f1 = f1,
+auc = auc_val
+))
+
+}
+
+############################################################
+# REGRESSÃO LOGÍSTICA
+############################################################
+
+cat("\nREGRESSÃO LOGÍSTICA (SEM BALANCEAMENTO)\n")
+
+modelo_log <- glm(
+Exited ~ .,
+data=treino,
+family="binomial"
+)
+
+prob_log <- predict(modelo_log,newdata=teste,type="response")
+
+res_log <- calcular_metricas(teste$Exited,prob_log)
+
+############################################################
+# ÁRVORE
+############################################################
+
+cat("\nÁRVORE DE DECISÃO\n")
+
+modelo_arvore <- rpart(
+Exited ~ .,
+data=treino,
+method="class",
+control=rpart.control(cp=0.01,minsplit=20)
+)
+
+rpart.plot(modelo_arvore)
+
+prob_arvore <- predict(modelo_arvore,newdata=teste,type="prob")[,2]
+
+res_arvore <- calcular_metricas(teste$Exited,prob_arvore)
+
+############################################################
+# NAIVE BAYES
+############################################################
+
+cat("\nNAIVE BAYES\n")
+
+modelo_nb <- naiveBayes(Exited~.,data=treino)
+
+prob_nb <- predict(modelo_nb,newdata=teste,type="raw")[,2]
+
+res_nb <- calcular_metricas(teste$Exited,prob_nb)
+
+############################################################
+# XGBOOST
+############################################################
+
+cat("\nXGBOOST\n")
+
+df_xgb <- df_modelo %>%
+mutate(Exited=as.numeric(as.character(Exited)))
+
+X <- model.matrix(Exited ~ . -1,data=df_xgb)
+y <- df_xgb$Exited
+
+X_treino <- X[amostra,]
+X_teste <- X[-amostra,]
+
+y_treino <- y[amostra]
+y_teste <- y[-amostra]
+
+dtreino <- xgb.DMatrix(data=X_treino,label=y_treino)
+dteste <- xgb.DMatrix(data=X_teste,label=y_teste)
+
+modelo_xgb <- xgb.train(
+data=dtreino,
+nrounds=100,
+objective="binary:logistic",
+eval_metric="auc",
+params=list(
+max_depth=4,
+eta=0.1,
+subsample=0.8,
+colsample_bytree=0.8
+),
+verbose=0
+)
+
+prob_xgb <- predict(modelo_xgb,dteste)
+
+res_xgb <- calcular_metricas(y_teste,prob_xgb)
+
+importance <- xgb.importance(model=modelo_xgb)
+
+xgb.plot.importance(importance_matrix=importance)
+
+############################################################
+# KNN
+############################################################
+
+cat("\nKNN\n")
+
+df_knn <- df_modelo %>%
+mutate(Exited=as.factor(Exited))
+
+X <- model.matrix(Exited ~ . -1,data=df_knn)
+y <- df_knn$Exited
+
+X_treino <- X[amostra,]
+X_teste <- X[-amostra,]
+
+y_treino <- y[amostra]
+y_teste <- y[-amostra]
+
+media <- apply(X_treino,2,mean)
+desvio <- apply(X_treino,2,sd)
+
+X_treino <- scale(X_treino,center=media,scale=desvio)
+X_teste <- scale(X_teste,center=media,scale=desvio)
+
+prev_knn <- knn(
+train=X_treino,
+test=X_teste,
+cl=y_treino,
+k=5,
+prob=TRUE
+)
+
+prob_knn <- ifelse(
+prev_knn=="1",
+attr(prev_knn,"prob"),
+1-attr(prev_knn,"prob")
+)
+
+res_knn <- calcular_metricas(
+as.numeric(as.character(y_teste)),
+prob_knn
+)
+
+############################################################
+# RESULTADO FINAL
+############################################################
+
+return(list(
+logistica=res_log,
+arvore=res_arvore,
+naive_bayes=res_nb,
+xgboost=res_xgb,
+knn=res_knn
+))
+
+}
+
+
+```
+
+
+
+```{r, message = F}
+
+
+resultado_sem_balanceamento <- rodar_modelos_churn_sem_balanceamento(df)
+
+
+```
+
+
+
+
+
+
+
+##### agora vamos fazer os mesmos blocos porem trocando youden por f1 escore
+
+
+
+
+
+
+
+#### MODELAGEM
+
+
+
+
+```{r, message = F}
+
+
+rodar_modelos_churnf1 <- function(df){
+
+set.seed(123)
+
+library(dplyr)
+library(pROC)
+library(rpart)
+library(rpart.plot)
+library(e1071)
+library(xgboost)
+library(class)
+
+############################################################
+# PREPARAÇÃO DOS DADOS
+############################################################
+
+df_modelo1 <- df %>%
+  select(-Exited_label) %>%
+  mutate(
+    Geography = as.factor(Geography),
+    Gender = as.factor(Gender),
+    HasCrCard = as.factor(HasCrCard),
+    IsActiveMember = as.factor(IsActiveMember)
+  )
+
+############################################################
+# DIVISÃO TREINO / TESTE
+############################################################
+
+n <- nrow(df_modelo1)
+
+amostra_global <- sample(seq_len(n), size = 0.7 * n)
+
+treino_original <- df_modelo1[amostra_global, ]
+teste_original  <- df_modelo1[-amostra_global, ]
+
+############################################################
+# BALANCEAMENTO
+############################################################
+
+classe_0 <- treino_original %>% filter(Exited == 0)
+classe_1 <- treino_original %>% filter(Exited == 1)
+
+n_min <- nrow(classe_1)
+
+classe_0_amostra <- classe_0 %>% sample_n(n_min)
+
+treino_balanceado <- bind_rows(classe_0_amostra, classe_1) %>%
+  sample_frac(1)
+
+treino <- treino_balanceado
+teste  <- teste_original
+
+############################################################
+# FUNÇÃO DE MÉTRICAS (AGORA COM F1)
+############################################################
+
+calcular_metricas <- function(real, prob){
+
+  roc_obj <- roc(real, prob)
+
+  plot(roc_obj, col = "blue")
+  abline(a = 0, b = 1, lty = 2, col = "gray")
+
+  ##########################################################
+  # NOVO: THRESHOLD BASEADO EM F1-SCORE
+  ##########################################################
+
+  thresholds <- roc_obj$thresholds
+
+  f1_scores <- sapply(thresholds, function(t){
+
+    prev_temp <- ifelse(prob > t, 1, 0)
+
+    matriz_temp <- table(
+      Predito = factor(prev_temp, levels = c(0,1)),
+      Real    = factor(real, levels = c(0,1))
+    )
+
+    VP <- matriz_temp["1","1"]
+    FP <- matriz_temp["1","0"]
+    FN <- matriz_temp["0","1"]
+
+    VP <- ifelse(is.na(VP),0,VP)
+    FP <- ifelse(is.na(FP),0,FP)
+    FN <- ifelse(is.na(FN),0,FN)
+
+    precisao  <- ifelse((VP+FP)==0,0,VP/(VP+FP))
+    revocacao <- ifelse((VP+FN)==0,0,VP/(VP+FN))
+
+    f1 <- ifelse((precisao+revocacao)==0,0,
+                 2*(precisao*revocacao)/(precisao+revocacao))
+
+    return(f1)
+  })
+
+  melhor_threshold <- thresholds[which.max(f1_scores)]
+  melhor_threshold <- as.numeric(melhor_threshold)
+
+  ##########################################################
+  # MATRIZ FINAL COM MELHOR THRESHOLD
+  ##########################################################
+
+  prev <- ifelse(prob > melhor_threshold, 1, 0)
+
+  matriz_confusao <- table(
+    Predito = factor(prev, levels = c(0,1)),
+    Real    = factor(real, levels = c(0,1))
+  )
+
+  print(matriz_confusao)
+
+  VP <- matriz_confusao["1","1"]
+  VN <- matriz_confusao["0","0"]
+  FP <- matriz_confusao["1","0"]
+  FN <- matriz_confusao["0","1"]
+
+  VP <- ifelse(is.na(VP),0,VP)
+  VN <- ifelse(is.na(VN),0,VN)
+  FP <- ifelse(is.na(FP),0,FP)
+  FN <- ifelse(is.na(FN),0,FN)
+
+  precisao       <- VP/(VP+FP)
+  revocacao      <- VP/(VP+FN)
+  especificidade <- VN/(VN+FP)
+  f1_score       <- 2*(precisao*revocacao)/(precisao+revocacao)
+  acuracia       <- (VP+VN)/(VP+VN+FP+FN)
+
+  cat("\nAcurácia:",round(acuracia,4),"\n")
+  cat("Precisão:",round(precisao,4),"\n")
+  cat("Revocação:",round(revocacao,4),"\n")
+  cat("Especificidade:",round(especificidade,4),"\n")
+  cat("F1-score:",round(f1_score,4),"\n")
+
+  auc_val <- auc(roc_obj)
+  cat("AUC:",round(auc_val,4),"\n")
+
+  return(list(
+    matriz = matriz_confusao,
+    acuracia = acuracia,
+    precisao = precisao,
+    recall = revocacao,
+    especificidade = especificidade,
+    f1 = f1_score,
+    auc = auc_val
+  ))
+}
+
+############################################################
+# REGRESSÃO LOGÍSTICA
+############################################################
+
+cat("\n===============================\n")
+cat("REGRESSÃO LOGÍSTICA\n")
+cat("===============================\n")
+
+modelo_log <- glm(Exited ~ ., data = treino, family = "binomial")
+
+prob_log <- predict(modelo_log, newdata = teste, type = "response")
+
+res_log <- calcular_metricas(teste$Exited, prob_log)
+
+############################################################
+# ÁRVORE
+############################################################
+
+cat("\n===============================\n")
+cat("ÁRVORE DE DECISÃO\n")
+cat("===============================\n")
+
+modelo_arvore <- rpart(
+  Exited ~ .,
+  data = treino,
+  method = "class",
+  control = rpart.control(cp = 0.01, minsplit = 20)
+)
+
+rpart.plot(modelo_arvore)
+
+prob_arvore <- predict(modelo_arvore, newdata = teste, type="prob")[,2]
+
+res_arvore <- calcular_metricas(teste$Exited, prob_arvore)
+
+############################################################
+# NAIVE BAYES
+############################################################
+
+cat("\n===============================\n")
+cat("NAIVE BAYES\n")
+cat("===============================\n")
+
+modelo_nb <- naiveBayes(Exited~.,data=treino)
+
+prob_nb <- predict(modelo_nb,newdata=teste,type="raw")[,2]
+
+res_nb <- calcular_metricas(teste$Exited, prob_nb)
+
+############################################################
+# XGBOOST
+############################################################
+
+cat("\n===============================\n")
+cat("XGBOOST\n")
+cat("===============================\n")
+
+X_treino <- model.matrix(Exited ~ . -1, data=treino)
+y_treino <- treino$Exited
+
+X_teste <- model.matrix(Exited ~ . -1, data=teste)
+y_teste <- teste$Exited
+
+dtreino <- xgb.DMatrix(data=X_treino,label=y_treino)
+dteste <- xgb.DMatrix(data=X_teste,label=y_teste)
+
+modelo_xgb <- xgb.train(
+data=dtreino,
+nrounds=100,
+objective="binary:logistic",
+eval_metric="auc",
+params=list(
+max_depth=4,
+eta=0.1,
+subsample=0.8,
+colsample_bytree=0.8
+),
+verbose=0
+)
+
+prob_xgb <- predict(modelo_xgb,dteste)
+
+res_xgb <- calcular_metricas(y_teste, prob_xgb)
+
+############################################################
+# KNN
+############################################################
+
+cat("\n===============================\n")
+cat("KNN\n")
+cat("===============================\n")
+
+media  <- apply(X_treino,2,mean)
+desvio <- apply(X_treino,2,sd)
+
+X_treino_scaled <- scale(X_treino,center=media,scale=desvio)
+X_teste_scaled  <- scale(X_teste,center=media,scale=desvio)
+
+prev_knn_raw <- knn(
+train=X_treino_scaled,
+test=X_teste_scaled,
+cl=y_treino,
+k=5,
+prob=TRUE
+)
+
+prob_knn <- ifelse(
+prev_knn_raw==1,
+attr(prev_knn_raw,"prob"),
+1-attr(prev_knn_raw,"prob")
+)
+
+res_knn <- calcular_metricas(y_teste, prob_knn)
+
+############################################################
+# RESULTADO FINAL
+############################################################
+
+return(list(
+logistica = res_log,
+arvore = res_arvore,
+naive_bayes = res_nb,
+xgboost = res_xgb,
+knn = res_knn
+))
+
+}
+
+
+```
+
+
+
+```{r, message = F}
+
+
+resultados <- rodar_modelos_churnf1(df)
+
+print(resultados)
+
+
+```
+
+```{r, message = F}
+
+
+resultados <- rodar_modelos_churnf1(df)
+
+print(resultados)
+
+
+```
+
+
+
+
+
+
+###  GERANDO TODOS OS MODELOS UTILIZANDO A BASE BALANCEADA PARA TREINO E TESTE
+
+
+
+```{r, message = F}
+
+
+rodar_modelos_churn_balanceadof1 <- function(df){
+
+set.seed(123)
+
+library(dplyr)
+library(pROC)
+library(rpart)
+library(rpart.plot)
+library(e1071)
+library(xgboost)
+library(class)
+
+############################################################
+# 1 PREPARAÇÃO DOS DADOS
+############################################################
+
+df_modelo <- df %>%
+  select(-Exited_label) %>%
+  mutate(
+    Geography      = as.factor(Geography),
+    Gender         = as.factor(Gender),
+    HasCrCard      = as.factor(HasCrCard),
+    IsActiveMember = as.factor(IsActiveMember),
+    Exited         = as.factor(Exited)
+  )
+
+############################################################
+# 2 BALANCEAMENTO (ANTES DA DIVISÃO)
+############################################################
+
+classe_0 <- df_modelo %>% filter(Exited == 0)
+classe_1 <- df_modelo %>% filter(Exited == 1)
+
+n_min <- min(nrow(classe_0), nrow(classe_1))
+
+classe_0_amostra <- classe_0 %>% sample_n(n_min)
+classe_1_amostra <- classe_1 %>% sample_n(n_min)
+
+base_balanceada <- bind_rows(classe_0_amostra, classe_1_amostra) %>%
+  sample_frac(1)
+
+############################################################
+# 3 DIVISÃO TREINO / TESTE
+############################################################
+
+n <- nrow(base_balanceada)
+
+indices_treino <- sample(seq_len(n), size = 0.7 * n)
+
+treino <- base_balanceada[indices_treino, ]
+teste  <- base_balanceada[-indices_treino, ]
+
+############################################################
+# FUNÇÃO DE MÉTRICAS (AGORA COM F1)
+############################################################
+
+calcular_metricas <- function(real, prob){
+
+  roc_obj <- roc(real, prob)
+
+  plot(roc_obj, col="blue")
+  abline(a=0,b=1,lty=2,col="gray")
+
+  ##########################################################
+  # NOVO: THRESHOLD BASEADO EM F1-SCORE
+  ##########################################################
+
+  thresholds <- roc_obj$thresholds
+
+  f1_scores <- sapply(thresholds, function(t){
+
+    prev_temp <- ifelse(prob > t, 1, 0)
+
+    matriz_temp <- table(
+      Predito = factor(prev_temp, levels=c(0,1)),
+      Real    = factor(real, levels=c(0,1))
+    )
+
+    VP <- matriz_temp["1","1"]
+    FP <- matriz_temp["1","0"]
+    FN <- matriz_temp["0","1"]
+
+    VP <- ifelse(is.na(VP),0,VP)
+    FP <- ifelse(is.na(FP),0,FP)
+    FN <- ifelse(is.na(FN),0,FN)
+
+    precisao  <- ifelse((VP+FP)==0,0,VP/(VP+FP))
+    revocacao <- ifelse((VP+FN)==0,0,VP/(VP+FN))
+
+    f1 <- ifelse((precisao+revocacao)==0,0,
+                 2*(precisao*revocacao)/(precisao+revocacao))
+
+    return(f1)
+  })
+
+  melhor_threshold <- thresholds[which.max(f1_scores)]
+  melhor_threshold <- as.numeric(melhor_threshold)
+
+  ##########################################################
+  # MATRIZ FINAL
+  ##########################################################
+
+  prev <- ifelse(prob > melhor_threshold,1,0)
+
+  matriz_confusao <- table(
+    Predito = factor(prev,levels=c(0,1)),
+    Real = factor(real,levels=c(0,1))
+  )
+
+  print(matriz_confusao)
+
+  VP <- matriz_confusao["1","1"]
+  VN <- matriz_confusao["0","0"]
+  FP <- matriz_confusao["1","0"]
+  FN <- matriz_confusao["0","1"]
+
+  VP <- ifelse(is.na(VP),0,VP)
+  VN <- ifelse(is.na(VN),0,VN)
+  FP <- ifelse(is.na(FP),0,FP)
+  FN <- ifelse(is.na(FN),0,FN)
+
+  precisao <- VP/(VP+FP)
+  revocacao <- VP/(VP+FN)
+  especificidade <- VN/(VN+FP)
+  f1 <- 2*(precisao*revocacao)/(precisao+revocacao)
+  acuracia <- (VP+VN)/(VP+VN+FP+FN)
+
+  auc_val <- auc(roc_obj)
+
+  cat("\nAcurácia:",round(acuracia,4),"\n")
+  cat("Precisão:",round(precisao,4),"\n")
+  cat("Revocação:",round(revocacao,4),"\n")
+  cat("Especificidade:",round(especificidade,4),"\n")
+  cat("F1-score:",round(f1,4),"\n")
+  cat("AUC:",round(auc_val,4),"\n")
+
+  return(list(
+    matriz = matriz_confusao,
+    acuracia = acuracia,
+    precisao = precisao,
+    recall = revocacao,
+    especificidade = especificidade,
+    f1 = f1,
+    auc = auc_val
+  ))
+}
+
+############################################################
+# REGRESSÃO LOGÍSTICA
+############################################################
+
+cat("\nREGRESSÃO LOGÍSTICA\n")
+
+modelo_log <- glm(Exited ~ ., data=treino, family="binomial")
+
+prob_log <- predict(modelo_log,newdata=teste,type="response")
+
+res_log <- calcular_metricas(
+  as.numeric(as.character(teste$Exited)),
+  prob_log
+)
+
+############################################################
+# ÁRVORE
+############################################################
+
+cat("\nÁRVORE DE DECISÃO\n")
+
+modelo_arvore <- rpart(
+  Exited ~ .,
+  data=treino,
+  method="class",
+  control=rpart.control(cp=0.01,minsplit=20)
+)
+
+rpart.plot(modelo_arvore)
+
+prob_arvore <- predict(modelo_arvore,newdata=teste,type="prob")[,2]
+
+res_arvore <- calcular_metricas(
+  as.numeric(as.character(teste$Exited)),
+  prob_arvore
+)
+
+############################################################
+# NAIVE BAYES
+############################################################
+
+cat("\nNAIVE BAYES\n")
+
+modelo_nb <- naiveBayes(Exited~.,data=treino)
+
+prob_nb <- predict(modelo_nb,newdata=teste,type="raw")[,2]
+
+res_nb <- calcular_metricas(
+  as.numeric(as.character(teste$Exited)),
+  prob_nb
+)
+
+############################################################
+# XGBOOST
+############################################################
+
+cat("\nXGBOOST\n")
+
+X_treino <- model.matrix(Exited ~ . -1,data=treino)
+y_treino <- as.numeric(as.character(treino$Exited))
+
+X_teste <- model.matrix(Exited ~ . -1,data=teste)
+y_teste <- as.numeric(as.character(teste$Exited))
+
+dtreino <- xgb.DMatrix(data=X_treino,label=y_treino)
+dteste <- xgb.DMatrix(data=X_teste,label=y_teste)
+
+modelo_xgb <- xgb.train(
+data=dtreino,
+nrounds=100,
+objective="binary:logistic",
+eval_metric="auc",
+params=list(
+max_depth=4,
+eta=0.1,
+subsample=0.8,
+colsample_bytree=0.8
+),
+verbose=0
+)
+
+prob_xgb <- predict(modelo_xgb,dteste)
+
+res_xgb <- calcular_metricas(y_teste,prob_xgb)
+
+importance <- xgb.importance(model=modelo_xgb)
+xgb.plot.importance(importance_matrix=importance)
+
+############################################################
+# KNN
+############################################################
+
+cat("\nKNN\n")
+
+X_treino <- model.matrix(Exited ~ . -1,data=treino)
+y_treino <- as.factor(treino$Exited)
+
+X_teste <- model.matrix(Exited ~ . -1,data=teste)
+y_teste <- as.factor(teste$Exited)
+
+media <- apply(X_treino,2,mean)
+desvio <- apply(X_treino,2,sd)
+
+desvio[desvio==0] <- 1
+
+X_treino_scaled <- scale(X_treino,center=media,scale=desvio)
+X_teste_scaled <- scale(X_teste,center=media,scale=desvio)
+
+prev_knn <- knn(
+train=X_treino_scaled,
+test=X_teste_scaled,
+cl=y_treino,
+k=5,
+prob=TRUE
+)
+
+prob_knn <- ifelse(
+prev_knn==1,
+attr(prev_knn,"prob"),
+1-attr(prev_knn,"prob")
+)
+
+res_knn <- calcular_metricas(
+as.numeric(as.character(y_teste)),
+prob_knn
+)
+
+############################################################
+# RESULTADO FINAL
+############################################################
+
+return(list(
+logistica = res_log,
+arvore = res_arvore,
+naive_bayes = res_nb,
+xgboost = res_xgb,
+knn = res_knn
+))
+
+}
+
+
+```
+
+
+
+```{r, message = F}
+
+
+resultados <- rodar_modelos_churn_balanceadof1(df)
+
+print(resultados)
+
+
+```
+
+
+
+
+
+
+
+
+
+
+# Para a base sem balancemaneto
+
+
+
+```{r, message = F}
+
+
+rodar_modelos_churn_nbf1 <- function(df){
+
+set.seed(123)
+
+library(dplyr)
+library(pROC)
+library(rpart)
+library(e1071)
+library(xgboost)
+library(class)
+
+############################################################
+# PREPARAÇÃO DOS DADOS
+############################################################
+
+df_modelo <- df %>%
+  select(-Exited_label) %>%
+  mutate(
+    Geography = as.factor(Geography),
+    Gender = as.factor(Gender),
+    HasCrCard = as.factor(HasCrCard),
+    IsActiveMember = as.factor(IsActiveMember)
+  )
+
+############################################################
+# DIVISÃO TREINO / TESTE
+############################################################
+
+n <- nrow(df_modelo)
+
+amostra_global <- sample(seq_len(n), size = 0.7 * n)
+
+treino <- df_modelo[amostra_global, ]
+teste  <- df_modelo[-amostra_global, ]
+
+############################################################
+# LISTA PARA GUARDAR AS CURVAS ROC
+############################################################
+
+roc_list <- list()
+
+############################################################
+# FUNÇÃO DE MÉTRICAS
+############################################################
+
+calcular_metricas <- function(probabilidades, y_real){
+
+  roc_obj <- roc(y_real, probabilidades)
+
+  thresholds <- roc_obj$thresholds
+
+  f1_scores <- sapply(thresholds, function(t){
+
+    prev_temp <- ifelse(probabilidades > t, 1, 0)
+
+    matriz_temp <- table(
+      Predito = factor(prev_temp, levels=c(0,1)),
+      Real = factor(y_real, levels=c(0,1))
+    )
+
+    VP <- matriz_temp["1","1"]
+    VN <- matriz_temp["0","0"]
+    FP <- matriz_temp["1","0"]
+    FN <- matriz_temp["0","1"]
+
+    VP <- ifelse(is.na(VP),0,VP)
+    VN <- ifelse(is.na(VN),0,VN)
+    FP <- ifelse(is.na(FP),0,FP)
+    FN <- ifelse(is.na(FN),0,FN)
+
+    precisao  <- ifelse((VP+FP)==0,0,VP/(VP+FP))
+    revocacao <- ifelse((VP+FN)==0,0,VP/(VP+FN))
+
+    f1 <- ifelse((precisao+revocacao)==0,0,
+                 2*(precisao*revocacao)/(precisao+revocacao))
+
+    return(f1)
+  })
+
+  melhor_threshold <- thresholds[which.max(f1_scores)]
+
+  previsao <- ifelse(probabilidades > melhor_threshold,1,0)
+
+  matriz <- table(
+    Predito = factor(previsao,levels=c(0,1)),
+    Real = factor(y_real,levels=c(0,1))
+  )
+
+  VP <- matriz["1","1"]
+  VN <- matriz["0","0"]
+  FP <- matriz["1","0"]
+  FN <- matriz["0","1"]
+
+  VP <- ifelse(is.na(VP),0,VP)
+  VN <- ifelse(is.na(VN),0,VN)
+  FP <- ifelse(is.na(FP),0,FP)
+  FN <- ifelse(is.na(FN),0,FN)
+
+  precisao       <- VP/(VP+FP)
+  revocacao      <- VP/(VP+FN)
+  especificidade <- VN/(VN+FP)
+  f1_score       <- 2*(precisao*revocacao)/(precisao+revocacao)
+  acuracia       <- (VP+VN)/(VP+VN+FP+FN)
+
+  auc_valor <- auc(roc_obj)
+
+  return(list(
+    metricas = data.frame(
+      Acuracia = acuracia,
+      Precisao = precisao,
+      Revocacao = revocacao,
+      Especificidade = especificidade,
+      F1 = f1_score,
+      AUC = as.numeric(auc_valor)
+    ),
+    roc = roc_obj
+  ))
+}
+
+############################################################
+# 1 REGRESSÃO LOGÍSTICA
+############################################################
+
+modelo_log <- glm(Exited ~ ., data = treino, family="binomial")
+
+prob_log <- predict(modelo_log, newdata = teste, type="response")
+
+res_log <- calcular_metricas(prob_log, teste$Exited)
+
+metricas_log <- res_log$metricas
+roc_list$log <- res_log$roc
+
+plot(roc_list$log,
+     col="blue",
+     main="Curva ROC - Regressão Logística (Sem Balanceamento)")
+abline(a=0,b=1,lty=2,col="gray")
+
+############################################################
+# 2 ÁRVORE DE DECISÃO
+############################################################
+
+modelo_arvore <- rpart(
+  Exited ~ .,
+  data = treino,
+  method="class",
+  control=rpart.control(cp=0.01,minsplit=20)
+)
+
+prob_arvore <- predict(modelo_arvore, teste, type="prob")[,2]
+
+res_arvore <- calcular_metricas(prob_arvore, teste$Exited)
+
+metricas_arvore <- res_arvore$metricas
+roc_list$arvore <- res_arvore$roc
+
+plot(roc_list$arvore,
+     col="red",
+     main="Curva ROC - Árvore de Decisão (Sem Balanceamento)")
+abline(a=0,b=1,lty=2,col="gray")
+
+############################################################
+# 3 NAIVE BAYES
+############################################################
+
+modelo_nb <- naiveBayes(Exited ~ ., data=treino)
+
+prob_nb <- predict(modelo_nb, teste, type="raw")[,2]
+
+res_nb <- calcular_metricas(prob_nb, teste$Exited)
+
+metricas_nb <- res_nb$metricas
+roc_list$nb <- res_nb$roc
+
+plot(roc_list$nb,
+     col="green",
+     main="Curva ROC - Naive Bayes (Sem Balanceamento)")
+abline(a=0,b=1,lty=2,col="gray")
+
+############################################################
+# 4 XGBOOST
+############################################################
+
+X_treino <- model.matrix(Exited~.-1, data=treino)
+y_treino <- treino$Exited
+
+X_teste <- model.matrix(Exited~.-1, data=teste)
+y_teste <- teste$Exited
+
+dtreino <- xgb.DMatrix(data=X_treino,label=y_treino)
+dteste  <- xgb.DMatrix(data=X_teste,label=y_teste)
+
+modelo_xgb <- xgb.train(
+  data=dtreino,
+  nrounds=100,
+  objective="binary:logistic",
+  eval_metric="auc",
+  params=list(
+    max_depth=4,
+    eta=0.1,
+    subsample=0.8,
+    colsample_bytree=0.8
+  ),
+  verbose=0
+)
+
+prob_xgb <- predict(modelo_xgb,dteste)
+
+res_xgb <- calcular_metricas(prob_xgb,y_teste)
+
+metricas_xgb <- res_xgb$metricas
+roc_list$xgb <- res_xgb$roc
+
+plot(roc_list$xgb,
+     col="purple",
+     main="Curva ROC - XGBoost (Sem Balanceamento)")
+abline(a=0,b=1,lty=2,col="gray")
+
+############################################################
+# 5 KNN
+############################################################
+
+media  <- apply(X_treino,2,mean)
+desvio <- apply(X_treino,2,sd)
+
+X_treino_scaled <- scale(X_treino,center=media,scale=desvio)
+X_teste_scaled  <- scale(X_teste,center=media,scale=desvio)
+
+k <- 5
+
+prev_knn_raw <- knn(
+  train=X_treino_scaled,
+  test=X_teste_scaled,
+  cl=y_treino,
+  k=k,
+  prob=TRUE
+)
+
+prob_knn <- ifelse(
+  prev_knn_raw==1,
+  attr(prev_knn_raw,"prob"),
+  1-attr(prev_knn_raw,"prob")
+)
+
+res_knn <- calcular_metricas(prob_knn,y_teste)
+
+metricas_knn <- res_knn$metricas
+roc_list$knn <- res_knn$roc
+
+plot(roc_list$knn,
+     col="orange",
+     main="Curva ROC - KNN (Sem Balanceamento)")
+abline(a=0,b=1,lty=2,col="gray")
+
+############################################################
+# COMPARAÇÃO FINAL DAS CURVAS
+############################################################
+
+plot(roc_list$log, col="blue",
+     main="Curvas ROC - Comparação de Modelos")
+
+plot(roc_list$arvore, col="red", add=TRUE)
+plot(roc_list$nb, col="green", add=TRUE)
+plot(roc_list$xgb, col="purple", add=TRUE)
+plot(roc_list$knn, col="orange", add=TRUE)
+
+abline(a=0,b=1,lty=2,col="gray")
+
+legend(
+  "bottomright",
+  legend=c(
+    "Regressão Logística",
+    "Árvore de Decisão",
+    "Naive Bayes",
+    "XGBoost",
+    "KNN"
+  ),
+  col=c("blue","red","green","purple","orange"),
+  lwd=2
+)
+
+############################################################
+# TABELA FINAL
+############################################################
+
+resultado <- bind_rows(
+
+  cbind(Modelo="Regressão Logística",metricas_log),
+  cbind(Modelo="Árvore de Decisão",metricas_arvore),
+  cbind(Modelo="Naive Bayes",metricas_nb),
+  cbind(Modelo="XGBoost",metricas_xgb),
+  cbind(Modelo="KNN",metricas_knn)
+
+)
+
+return(resultado)
+
+}
+
+
+```
+
+
+
+
+```{r, message = F}
+
+
+resultados_nb <- rodar_modelos_churn_nbf1(df)
+
+print(resultados_nb)
+
+
+```
+
+
+
+
+
+
+montar uma tabela para o word
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
